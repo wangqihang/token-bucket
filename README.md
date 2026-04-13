@@ -1,27 +1,37 @@
-# Token Bucket Rate Limiter
+# Token Bucket 令牌桶限流器
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/yourusername/token-bucket.svg)](https://pkg.go.dev/github.com/yourusername/token-bucket)
 [![Go Report Card](https://goreportcard.com/badge/github.com/yourusername/token-bucket)](https://goreportcard.com/report/github.com/yourusername/token-bucket)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A high-performance token bucket rate limiter implementation in Go using channels. This library provides a simple and efficient way to control the rate of operations in your applications.
+一个基于 Go 语言 channel 实现的高性能令牌桶限流器。该库为控制应用程序中的操作速率提供了一种简单而高效的方式。
 
-## Features
+## 项目用途
 
-- 🚀 **High Performance**: Uses Go channels for efficient token management
-- 🔒 **Thread-Safe**: Safe for concurrent use across multiple goroutines
-- ⏱️ **Flexible Acquisition**: Supports blocking, non-blocking, and timeout-based token acquisition
-- 📊 **Observable**: Provides methods to inspect bucket state
-- 🧪 **Well Tested**: Comprehensive test suite with benchmarks
-- 📦 **Zero Dependencies**: Only uses Go standard library
+令牌桶算法是一种经典的限流算法，广泛应用于以下场景：
 
-## Installation
+- **API 限流**：控制接口访问频率，防止服务被过载
+- **爬虫速率控制**：限制爬虫请求速度，避免被封禁
+- **消息队列消费**：控制消费者处理消息的速率
+- **资源访问控制**：限制数据库连接、文件读写等资源的使用频率
+- **防重放攻击**：限制重复请求的频率
+
+## 功能特性
+
+- 🚀 **高性能**：使用 Go channel 进行高效的令牌管理
+- 🔒 **线程安全**：可安全地在多个 goroutine 中并发使用
+- ⏱️ **灵活的获取方式**：支持阻塞、非阻塞和超时三种令牌获取方式
+- 📊 **可观测性**：提供方法查看桶的当前状态
+- 🧪 **完善的测试**：包含单元测试、并发测试和基准测试
+- 📦 **零依赖**：仅使用 Go 标准库
+
+## 安装
 
 ```bash
 go get github.com/yourusername/token-bucket
 ```
 
-## Quick Start
+## 快速开始
 
 ```go
 package main
@@ -34,59 +44,67 @@ import (
 )
 
 func main() {
-    // Create a bucket with 10 tokens/second capacity of 5
+    // 创建一个令牌桶：每秒生成10个令牌，桶容量为5
     bucket := tokenbucket.New(100*time.Millisecond, 5)
     defer bucket.Stop()
 
-    // Non-blocking token acquisition
+    // 非阻塞方式获取令牌
     if bucket.Allow() {
-        fmt.Println("Request allowed")
+        fmt.Println("请求被允许")
     } else {
-        fmt.Println("Rate limited")
+        fmt.Println("被限流了")
     }
 }
 ```
 
-## Usage Examples
+## 使用方法
 
-### Non-blocking Acquisition (Allow)
+### 1. 非阻塞获取令牌（Allow）
+
+适用于需要立即返回结果的场景，如 HTTP API 限流：
 
 ```go
 bucket := tokenbucket.New(200*time.Millisecond, 3)
 defer bucket.Stop()
 
 if bucket.Allow() {
-    // Process request
+    // 处理请求
 } else {
-    // Return rate limit error
+    // 返回 429 Too Many Requests
 }
 ```
 
-### Blocking Acquisition (Wait)
+### 2. 阻塞获取令牌（Wait）
+
+适用于可以等待的场景，如后台任务：
 
 ```go
 bucket := tokenbucket.New(100*time.Millisecond, 5)
 defer bucket.Stop()
 
-// Block until a token is available
+// 阻塞直到获取到令牌
 bucket.Wait()
-// Process request
+// 处理请求
 ```
 
-### Timeout-based Acquisition (WaitTimeout)
+### 3. 带超时的令牌获取（WaitTimeout）
+
+适用于需要设置等待上限的场景：
 
 ```go
 bucket := tokenbucket.New(100*time.Millisecond, 5)
 defer bucket.Stop()
 
 if bucket.WaitTimeout(500 * time.Millisecond) {
-    // Process request
+    // 在超时前获取到令牌，处理请求
 } else {
-    // Handle timeout
+    // 超时，处理超时逻辑
 }
 ```
 
-### Concurrent Usage
+### 4. 并发使用
+
+支持高并发场景：
 
 ```go
 bucket := tokenbucket.New(50*time.Millisecond, 10)
@@ -95,112 +113,172 @@ defer bucket.Stop()
 for i := 0; i < 100; i++ {
     go func() {
         if bucket.Allow() {
-            // Process request
+            // 处理请求
         }
     }()
 }
 ```
 
-## API Reference
+## 实现原理
 
-### Creating a Token Bucket
+### 令牌桶算法工作机制
+
+令牌桶算法按以下方式工作：
+
+1. **令牌生成**：以固定速率向桶中添加令牌
+2. **令牌消费**：每个请求必须获取一个令牌才能执行
+3. **容量限制**：桶有最大容量限制，超出容量的令牌会被丢弃
+4. **突发流量处理**：桶内积累的令牌允许一定程度的突发流量
+
+```
+┌─────────────────────────────────────┐
+│           令牌桶 (Token Bucket)      │
+│  ┌─────────────────────────────┐    │
+│  │  ○ ○ ○ ○ ○                  │    │
+│  │  令牌 (容量: 10)             │    │
+│  └─────────────────────────────┘    │
+│           ↑      ↓                  │
+│    生产者      消费者                │
+│   (10/秒)     (请求处理)             │
+└─────────────────────────────────────┘
+```
+
+### 代码实现详解
+
+#### 核心结构体
+
+```go
+type TokenBucket struct {
+    tokens   chan struct{}  // 令牌通道（带缓冲channel）
+    rate     time.Duration  // 令牌生成速率
+    capacity int            // 桶的容量
+    cancel   context.CancelFunc  // 用于停止令牌生成协程
+    wg       sync.WaitGroup      // 等待协程结束
+}
+```
+
+#### 令牌生成器
+
+使用独立的 goroutine 定时生成令牌：
+
+```go
+func (tb *TokenBucket) producer(ctx context.Context) {
+    ticker := time.NewTicker(tb.rate)
+    defer ticker.Stop()
+
+    for {
+        select {
+        case <-ctx.Done():  // 接收停止信号
+            return
+        case <-ticker.C:    // 定时触发
+            select {
+            case tb.tokens <- struct{}{}:  // 放入令牌
+            default:                        // 桶满时丢弃
+            }
+        }
+    }
+}
+```
+
+#### 为什么选择 Channel
+
+- **线程安全**：Channel 天然支持并发安全，无需额外锁
+- **阻塞特性**：支持阻塞和非阻塞操作
+- **性能优异**：Go 的 channel 实现经过高度优化
+- **语义清晰**：`send` 和 `receive` 操作直观表达令牌的生产和消费
+
+## API 参考
+
+### 创建令牌桶
 
 ```go
 func New(rate time.Duration, capacity int) *TokenBucket
 ```
 
-- `rate`: The interval between token generation
-- `capacity`: The maximum number of tokens the bucket can hold
+- `rate`：令牌生成的时间间隔（如 100ms 表示每秒 10 个）
+- `capacity`：桶能容纳的最大令牌数
 
-### Methods
+### 方法列表
 
-| Method | Description |
-|--------|-------------|
-| `Allow()` | Attempts to acquire a token without blocking. Returns `true` if successful. |
-| `Wait()` | Blocks until a token is available. |
-| `WaitTimeout(timeout)` | Attempts to acquire a token with a timeout. Returns `true` if successful within the timeout. |
-| `Available()` | Returns the number of tokens currently available. |
-| `Capacity()` | Returns the maximum capacity of the bucket. |
-| `Rate()` | Returns the token generation rate. |
-| `Stop()` | Stops the token producer and releases resources. |
+| 方法 | 说明 |
+|------|------|
+| `Allow()` | 非阻塞尝试获取令牌，成功返回 `true` |
+| `Wait()` | 阻塞等待直到获取到令牌 |
+| `WaitTimeout(timeout)` | 带超时的令牌获取，超时返回 `false` |
+| `Available()` | 返回当前可用的令牌数量 |
+| `Capacity()` | 返回桶的最大容量 |
+| `Rate()` | 返回令牌生成速率 |
+| `Stop()` | 停止令牌生成器并释放资源 |
 
-## How It Works
+## 测试
 
-The token bucket algorithm works as follows:
-
-1. **Token Generation**: Tokens are generated at a fixed rate and added to the bucket
-2. **Token Consumption**: Each request must acquire a token to proceed
-3. **Capacity Limit**: The bucket has a maximum capacity; excess tokens are discarded
-4. **Burst Handling**: The bucket allows short bursts up to its capacity
-
-```
-┌─────────────────────────────────────┐
-│           Token Bucket              │
-│  ┌─────────────────────────────┐    │
-│  │  ○ ○ ○ ○ ○                  │    │
-│  │  Tokens (Capacity: 10)      │    │
-│  └─────────────────────────────┘    │
-│           ↑      ↓                  │
-│    Producer      Consumer           │
-│   (10/sec)     (Requests)           │
-└─────────────────────────────────────┘
-```
-
-## Testing
-
-Run the test suite:
+运行测试套件：
 
 ```bash
+# 运行单元测试
 go test -v
-```
 
-Run benchmarks:
-
-```bash
+# 运行基准测试
 go test -bench=.
-```
 
-Run with race detector:
-
-```bash
+# 使用竞争检测器运行
 go test -race
 ```
 
-## Benchmarks
+### 基准测试结果
 
 ```
 BenchmarkAllow-8        100000000       10.2 ns/op
 BenchmarkWait-8         50000000        25.4 ns/op
 ```
 
-## Examples
+## 完整示例
 
-See the [example](example/) directory for complete working examples.
+查看 [example](example/) 目录获取完整的工作示例：
 
 ```bash
 cd example
 go run main.go
 ```
 
-## Contributing
+示例输出：
+```
+=== Token Bucket Rate Limiter Demo ===
 
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
+Example 1: 非阻塞令牌获取 (Allow)
+------------------------------------------------
+请求 1: ✓ 获取令牌成功 (可用: 2)
+请求 2: ✓ 获取令牌成功 (可用: 1)
+请求 3: ✓ 获取令牌成功 (可用: 0)
+请求 4: ✗ 被限流 (可用: 0)
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+Example 2: 阻塞令牌获取 (Wait)
+--------------------------------------------
+正在阻塞等待获取令牌...
+请求 1: ✓ 获取令牌耗时 0s
+请求 2: ✓ 获取令牌耗时 500ms
+请求 3: ✓ 获取令牌耗时 501ms
+```
 
-## License
+## 贡献指南
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+欢迎提交 Pull Request！对于重大变更，请先开 issue 讨论您想要改变的内容。
 
-## Acknowledgments
+1. Fork 本仓库
+2. 创建您的功能分支 (`git checkout -b feature/amazing-feature`)
+3. 提交您的更改 (`git commit -m 'Add some amazing feature'`)
+4. 推送到分支 (`git push origin feature/amazing-feature`)
+5. 打开一个 Pull Request
 
-- Inspired by the classic [Token Bucket](https://en.wikipedia.org/wiki/Token_bucket) algorithm
-- Built with Go's powerful concurrency primitives
+## 许可证
+
+本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+
+## 致谢
+
+- 灵感来源于经典的 [Token Bucket](https://en.wikipedia.org/wiki/Token_bucket) 算法
+- 使用 Go 强大的并发原语构建
 
 ---
 
-⭐ If you find this project useful, please consider giving it a star!
+⭐ 如果觉得这个项目有用，请考虑给它一个 star！
